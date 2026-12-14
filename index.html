@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Maison — visite 3D</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏡</text></svg>">
+<style>
+  :root { --bg: rgba(250, 247, 242, 0.92); --ink: #2b2521; --muted: #7a6f66; --accent: #9b2c1f; --line: rgba(43, 37, 33, 0.12); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #cfd8e3; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); }
+  canvas { display: block; touch-action: none; }
+  .panel { position: fixed; background: var(--bg); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 4px 18px rgba(0,0,0,.08); }
+  #top { top: 12px; left: 12px; padding: 10px 14px; max-width: min(420px, calc(100vw - 24px)); }
+  #top h1 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: .01em; }
+  #top p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+  #bar { left: 50%; transform: translateX(-50%); bottom: 12px; padding: 8px; display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; max-width: calc(100vw - 24px); }
+  button, select { font: inherit; font-size: 13px; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px; padding: 7px 11px; cursor: pointer; }
+  button:hover { border-color: rgba(43,37,33,.3); }
+  button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  #side { top: 12px; right: 12px; padding: 12px 14px; width: 230px; font-size: 13px; }
+  #side label { display: flex; justify-content: space-between; align-items: center; margin: 6px 0 2px; color: var(--muted); font-size: 12px; }
+  #side input[type=range] { width: 100%; accent-color: var(--accent); }
+  #side .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  #side .row button { flex: 1 1 auto; padding: 6px 8px; font-size: 12px; }
+  #side h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 10px 0 4px; font-weight: 600; }
+  #side h2:first-child { margin-top: 0; }
+  #views { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+  #views button { padding: 6px 6px; font-size: 12px; }
+  #info { left: 12px; bottom: 74px; padding: 12px 14px; width: min(330px, calc(100vw - 24px)); display: none; font-size: 13px; }
+  #info h3 { margin: 0 0 4px; font-size: 14px; }
+  #info p { margin: 0; color: var(--muted); line-height: 1.4; }
+  #info .close { position: absolute; top: 6px; right: 8px; border: 0; background: none; font-size: 16px; padding: 2px 6px; color: var(--muted); }
+  #help { top: 76px; left: 12px; padding: 10px 14px; font-size: 12px; color: var(--muted); max-width: 300px; line-height: 1.5; }
+  #help b { color: var(--ink); font-weight: 600; }
+  #cross { position: fixed; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; pointer-events: none; display: none; }
+  #cross::before, #cross::after { content: ""; position: absolute; background: rgba(255,255,255,.9); box-shadow: 0 0 2px rgba(0,0,0,.6); }
+  #cross::before { left: 6px; top: 0; width: 2px; height: 14px; }
+  #cross::after { top: 6px; left: 0; height: 2px; width: 14px; }
+  #hint { position: fixed; left: 50%; top: 58%; transform: translateX(-50%); color: #fff; font-size: 13px; text-shadow: 0 1px 3px rgba(0,0,0,.7); pointer-events: none; display: none; }
+  #loader { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px; background: #e9e4dc; z-index: 10; font-size: 14px; color: var(--muted); }
+  #loader .track { width: 220px; height: 4px; background: rgba(0,0,0,.08); border-radius: 2px; overflow: hidden; }
+  #loader .fill { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  #toggleSide { display: none; }
+  /* --- mode FPS --- */
+  body.playing #top, body.playing #side, body.playing #bar, body.playing #help { display: none !important; }
+  #start { position: fixed; inset: 0; z-index: 5; display: none; align-items: center; justify-content: center;
+    background: rgba(20, 16, 12, .45); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
+  #start .card { background: var(--bg); border-radius: 16px; padding: 22px 26px; max-width: min(440px, calc(100vw - 32px));
+    box-shadow: 0 10px 40px rgba(0,0,0,.25); text-align: center; }
+  #start h2 { margin: 0 0 6px; font-size: 20px; }
+  #start p { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+  #start table { margin: 0 auto 16px; font-size: 13px; border-collapse: collapse; text-align: left; }
+  #start td { padding: 3px 8px; }
+  #start td:first-child { text-align: right; white-space: nowrap; }
+  #start kbd { display: inline-block; min-width: 22px; padding: 2px 6px; border: 1px solid var(--line); border-bottom-width: 2px;
+    border-radius: 5px; background: #fff; font: 12px ui-monospace, monospace; text-align: center; }
+  #startGo { background: var(--accent); color: #fff; border: 0; font-size: 15px; padding: 10px 26px; border-radius: 10px; }
+  #start .touch { display: none; }
+  body.touch #start .keys { display: none; }
+  body.touch #start .touch { display: block; }
+  body.orbit #start { display: none !important; }
+  #hud { position: fixed; left: 16px; bottom: 14px; color: #fff; font-size: 14px; font-weight: 600; letter-spacing: .02em;
+    text-shadow: 0 1px 3px rgba(0,0,0,.7); pointer-events: none; display: none; }
+  body.playing #hud { display: block; }
+  #touchUI { display: none; }
+  #joy { position: fixed; left: 24px; bottom: 40px; width: 120px; height: 120px; border-radius: 50%;
+    background: rgba(255,255,255,.18); border: 2px solid rgba(255,255,255,.5); touch-action: none; z-index: 4; }
+  #joyKnob { position: absolute; left: 35px; top: 35px; width: 50px; height: 50px; border-radius: 50%;
+    background: rgba(255,255,255,.75); pointer-events: none; }
+  .tbtn { position: fixed; right: 22px; width: 64px; height: 64px; border-radius: 50%; background: rgba(255,255,255,.25);
+    border: 2px solid rgba(255,255,255,.6); color: #fff; font-size: 13px; font-weight: 600; z-index: 4; touch-action: none;
+    text-shadow: 0 1px 2px rgba(0,0,0,.6); padding: 0; }
+  #tJump { bottom: 40px; } #tAct { bottom: 116px; } #tMenu { top: 16px; width: 48px; height: 48px; font-size: 18px; }
+  @media (max-width: 720px) {
+    #side { width: auto; left: 12px; right: 12px; top: auto; bottom: 64px; max-height: 50vh; overflow: auto; display: none; }
+    #side.open { display: block; }
+    #toggleSide { display: inline-block; }
+    #help { display: none !important; }
+    #info { bottom: 64px; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+    "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/build/index.module.js"
+  }
+}
+</script>
+</head>
+<body>
+<div id="loader"><div>Chargement de la maison…</div><div class="track"><div class="fill" id="fill"></div></div></div>
+
+<div id="top" class="panel">
+  <h1>Maison — visite 3D</h1>
+  <p>Maquette d'un projet de rénovation · dessin de principe</p>
+</div>
+
+<div id="help" class="panel"></div>
+
+<div id="side" class="panel">
+  <h2>Se téléporter</h2>
+  <div id="views"></div>
+  <h2>Affichage</h2>
+  <div class="row">
+    <button id="bRoof" class="on">Toiture</button>
+    <button id="bCeil" class="on">Plafonds</button>
+    <button id="bLights">Lumières int.</button>
+    <button id="bAO" class="on">Ombrage fin</button>
+  </div>
+  <label>Heure du jour <span id="tVal">17:00</span></label>
+  <input id="time" type="range" min="6" max="22" step="0.1" value="17">
+  <label>Volets roulants <span id="vVal">35 %</span></label>
+  <input id="shut" type="range" min="0" max="1" step="0.01" value="0.35">
+  <div class="row"><button id="bDoor">Ouvrir / fermer l'entrée</button></div>
+</div>
+
+<div id="start"><div class="card">
+  <h2 id="startTitle">Visite de la maison</h2>
+  <p>Promenez-vous dans la maison et le jardin.</p>
+  <table class="keys">
+    <tr><td><kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></td><td>marcher</td></tr>
+    <tr><td>souris</td><td>regarder</td></tr>
+    <tr><td><kbd>Maj</kbd></td><td>courir</td></tr>
+    <tr><td><kbd>Espace</kbd></td><td>sauter</td></tr>
+    <tr><td><kbd>C</kbd></td><td>s'accroupir</td></tr>
+    <tr><td><kbd>E</kbd> / clic</td><td>ouvrir un volet, la porte, allumer…</td></tr>
+    <tr><td><kbd>Tab</kbd></td><td>vue d'ensemble</td></tr>
+    <tr><td><kbd>Échap</kbd></td><td>pause, réglages, se téléporter</td></tr>
+  </table>
+  <p class="keys" style="margin-top:-6px">🎮 Manette : stick gauche marcher · stick droit regarder · A sauter · X agir ·
+    B s'accroupir · L3/LT courir · Start pause · Select vue d'ensemble — <b>A pour entrer</b></p>
+  <p class="touch">Joystick à gauche pour marcher, glisser pour regarder, toucher un objet pour interagir.</p>
+  <button id="startGo">Entrer</button>
+</div></div>
+<div id="hud"></div>
+<div id="touchUI"><div id="joy"><div id="joyKnob"></div></div>
+  <button class="tbtn" id="tJump">Saut</button><button class="tbtn" id="tAct">Agir</button><button class="tbtn" id="tMenu">☰</button></div>
+
+<div id="info" class="panel"><button class="close" id="infoClose">×</button><h3 id="infoT"></h3><p id="infoD"></p></div>
+
+<div id="bar" class="panel">
+  <button id="bWalk" class="on">Jouer (à pied)</button>
+  <button id="bOrbit">Vue d'ensemble</button>
+  <button id="toggleSide">Réglages</button>
+</div>
+<div id="cross"></div>
+<div id="hint"></div>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>
