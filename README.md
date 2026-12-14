@@ -1,5 +1,9 @@
 # Maison — visite 3D interactive
 
+[![Aperçu de la maison](preview.jpg)](https://pierre-rouanet.github.io/maison-3d/)
+
+**▶ [Jouer à la visite](https://pierre-rouanet.github.io/maison-3d/)**
+
 Maquette 3D d'une rénovation de maison individuelle, consultable dans le navigateur
 (three.js, aucune installation). Modèle construit sous Blender d'après les plans du projet — dessin de principe,
 pas un document d'exécution.
