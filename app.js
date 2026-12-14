@@ -425,6 +425,7 @@ function updateUI() {
   document.body.classList.toggle('playing', playing);
   $('start').style.display = mode === 'walk' && !playing ? 'flex' : 'none';
   $('startTitle').textContent = started ? 'Pause' : 'Visite de la maison';
+  document.body.classList.toggle('started', started);
   $('startGo').textContent = started ? 'Reprendre' : 'Entrer';
   $('cross').style.display = playing && !isTouch ? 'block' : 'none';
   $('touchUI').style.display = playing && isTouch ? 'block' : 'none';
@@ -707,58 +708,173 @@ addEventListener('resize', () => {
 // ------------------------------------------------------------------ boucle
 const clock = new THREE.Clock();
 const fwd = new THREE.Vector3(), right = new THREE.Vector3();
-// --- manette (API Gamepad, disposition standard Xbox / PlayStation)
-// stick gauche : marcher · stick droit : regarder · A/croix : sauter · X/carre ou RT : agir · B/rond (maintenu) : accroupi
-// L3 ou LT : courir · Start/Options : pause · Select/View : vue d'ensemble
-const padPrev = [];
+// --- manette (API Gamepad)
+// Disposition "standard" (Xbox / PlayStation reconnues par le navigateur) par defaut ; pour les autres manettes,
+// un assistant demande d'appuyer sur chaque commande et memorise la configuration (localStorage, par modele).
+// Une commande = { b: index_bouton } ou { a: index_axe, r: repos, s: signe } (gachettes vues comme des axes).
+const STD = { jump: { b: 0 }, act: { b: 2 }, act2: { b: 7 }, crouch: { b: 1 }, run: { b: 10 }, run2: { b: 6 },
+  start: { b: 9 }, select: { b: 8 }, lx: { a: 0, r: 0, s: 1 }, ly: { a: 1, r: 0, s: 1 }, rx: { a: 2, r: 0, s: 1 },
+  ry: { a: 3, r: 0, s: 1 } };
+const padKey = (gp) => 'maison3d.pad.' + gp.id;
+// manette non standard sans reglage : on garde les boutons standard mais on devine le stick droit
+// (axes centres au repos ; les gachettes reposent a -1, la croix vers 1.3)
+const padRest = {}, padGuess = {};
+function guessMap(gp) {
+  if (padGuess[gp.index]) return padGuess[gp.index];
+  const rest = padRest[gp.index] || (padRest[gp.index] = gp.axes.slice());
+  const cand = [];
+  for (let i = 2; i < rest.length; i++) if (Math.abs(rest[i]) < 0.3) cand.push(i);
+  const m = Object.assign({}, STD);
+  if (cand.length) m.rx = { a: cand[0], r: 0, s: 1 };
+  const others = cand.slice(1);
+  if (others.length) {
+    const ry = others.includes(5) ? 5 : others.includes(3) ? 3 : others[0];
+    m.ry = { a: ry, r: 0, s: 1 };
+  } else m.ry = null;
+  return (padGuess[gp.index] = m);
+}
+function padMap(gp) {
+  try { const m = JSON.parse(localStorage.getItem(padKey(gp)) || 'null'); if (m) return m; } catch (e) { /* rien */ }
+  return gp.mapping === 'standard' ? STD : guessMap(gp);
+}
+const bindVal = (gp, c) => {
+  if (!c) return 0;
+  if (c.b !== undefined) { const x = gp.buttons[c.b]; return x ? (x.pressed ? 1 : x.value) : 0; }
+  const v = gp.axes[c.a]; return v === undefined ? 0 : (v - c.r) * c.s;
+};
+const bindOn = (gp, c) => bindVal(gp, c) > 0.5;
+
+// assistant de configuration
+const WIZ = [
+  ['jump', 'Appuie sur le bouton pour <b>sauter</b> (A / ✕)', 'btn'],
+  ['act', 'Appuie sur le bouton pour <b>agir</b> : volets, porte… (X / □)', 'btn'],
+  ['crouch', 'Appuie sur le bouton pour <b>s\'accroupir</b> (B / ○)', 'btn'],
+  ['run', 'Appuie sur le bouton pour <b>courir</b> (gâchette gauche ou clic du stick gauche)', 'btn'],
+  ['start', 'Appuie sur <b>Start / Options</b> (pause)', 'btn'],
+  ['select', 'Appuie sur <b>Select / View</b> (vue d\'ensemble)', 'btn'],
+  ['ly', 'Pousse le <b>stick gauche vers le haut</b>', 'up'],
+  ['lx', 'Pousse le <b>stick gauche vers la droite</b>', 'right'],
+  ['ry', 'Pousse le <b>stick droit vers le haut</b>', 'up'],
+  ['rx', 'Pousse le <b>stick droit vers la droite</b>', 'right'],
+];
+let wiz = null;      // { gp index, step, map, snapB, snapA, waitRelease }
+function wizStart() {
+  const gp = [...(navigator.getGamepads ? navigator.getGamepads() : [])].find((g) => g && g.connected);
+  if (!gp) { $('wizText').innerHTML = 'Branche la manette et appuie sur un bouton, puis réessaie.'; $('wiz').style.display = 'block'; return; }
+  wiz = { idx: gp.index, step: 0, map: {}, snap: null, waitRelease: true };
+  $('wiz').style.display = 'block';
+  wizShow();
+}
+function wizShow() {
+  $('wizText').innerHTML = wiz ? `${wiz.step + 1}/${WIZ.length} — ${WIZ[wiz.step][1]}` : '';
+}
+function wizEnd(save) {
+  const gps = navigator.getGamepads ? navigator.getGamepads() : [];
+  const gp = wiz && gps[wiz.idx];
+  if (save && gp) {
+    const m = Object.assign({}, STD, wiz.map, { act2: null, run2: null });
+    localStorage.setItem(padKey(gp), JSON.stringify(m));
+    $('wizText').innerHTML = '✔ Manette configurée.';
+  } else $('wizText').innerHTML = '';
+  wiz = null;
+  setTimeout(() => { if (!wiz) $('wiz').style.display = 'none'; }, save ? 1500 : 0);
+}
+function wizPoll(gp) {
+  const ax = gp.axes, bt = gp.buttons.map((x) => x.pressed || x.value > 0.5);
+  if (!wiz.snap) { wiz.snap = { a: ax.slice(), b: bt.slice() }; }
+  // attendre que tout soit relache avant chaque etape
+  const idle = !bt.some((x) => x) && ax.every((v, i) => Math.abs(v - wiz.snap.a[i]) < 0.35);
+  if (wiz.waitRelease) { if (idle) { wiz.waitRelease = false; wiz.snap = { a: ax.slice(), b: bt.slice() }; } return; }
+  const [key, , kind] = WIZ[wiz.step];
+  let found = null;
+  if (kind === 'btn') {
+    const i = bt.findIndex((x, k) => x && !wiz.snap.b[k]);
+    if (i >= 0) found = { b: i };
+  }
+  if (!found) {                                  // un axe qui bouge franchement (stick, ou gachette analogique)
+    let best = -1, bd = 0.6;
+    ax.forEach((v, i) => { const d = Math.abs(v - wiz.snap.a[i]); if (d > bd) { bd = d; best = i; } });
+    if (best >= 0) {
+      const d = ax[best] - wiz.snap.a[best];
+      const r = kind === 'btn' ? wiz.snap.a[best] : 0;
+      // convention : haut = negatif, droite = positif, bouton/gachette = positif
+      const sgn = kind === 'up' ? -Math.sign(d) : Math.sign(d);
+      found = { a: best, r, s: kind === 'btn' ? sgn / Math.max(0.5, Math.abs(d)) : sgn };
+    }
+  }
+  if (found) {
+    wiz.map[key] = found; wiz.step++; wiz.waitRelease = true;
+    if (wiz.step >= WIZ.length) wizEnd(true); else wizShow();
+  }
+}
+$('padCfg').onclick = (e) => { e.stopPropagation(); wizStart(); };
+$('wizSkip').onclick = (e) => { e.stopPropagation(); if (!wiz) return; wiz.step++; wiz.waitRelease = true;
+  if (wiz.step >= WIZ.length) wizEnd(true); else wizShow(); };
+$('wizCancel').onclick = (e) => { e.stopPropagation(); wizEnd(false); };
+$('wizReset').onclick = (e) => {
+  e.stopPropagation();
+  const gp = [...(navigator.getGamepads ? navigator.getGamepads() : [])].find((g) => g && g.connected);
+  if (gp) localStorage.removeItem(padKey(gp));
+  $('wizText').innerHTML = 'Configuration effacée (disposition standard).'; $('wiz').style.display = 'block';
+  setTimeout(() => { if (!wiz) $('wiz').style.display = 'none'; }, 1500);
+};
+
+const padPrev = {};
 addEventListener('gamepadconnected', (e) => {
   const el = $('hint'); el.textContent = '🎮 Manette connectée — A pour jouer'; el.style.display = 'block';
   setTimeout(() => { if (el.textContent.startsWith('🎮')) el.style.display = 'none'; }, 3000);
 });
+function padDiag(gp) {
+  const el = $('padDiag');
+  if (!el) return;
+  if (!gp) { el.textContent = ''; return; }
+  const saved = localStorage.getItem(padKey(gp)) ? ' · configurée' : '';
+  el.textContent = `🎮 ${gp.id.slice(0, 48)} · ${gp.mapping || 'non standard'}${saved}`;
+}
 function pollPad(dt) {
   const gps = navigator.getGamepads ? navigator.getGamepads() : [];
   let gp = null;
   for (const g of gps) if (g && g.connected) { gp = g; break; }
   walk.pad.x = walk.pad.y = 0; walk.pad.run = walk.pad.crouch = false;
+  if ($('start').style.display !== 'none') padDiag(gp);
   if (!gp) return;
+  if (wiz) { if (gp.index === wiz.idx) wizPoll(gp); return; }
+  const M = padMap(gp);
+  const any = gp.buttons.some((x) => x.pressed);
   const dz = (v) => (Math.abs(v) < 0.15 ? 0 : (v - Math.sign(v) * 0.15) / 0.85);
-  const b = (i) => !!(gp.buttons[i] && (gp.buttons[i].pressed || gp.buttons[i].value > 0.5));
-  const pressed = (i) => b(i) && !padPrev[i];
-  const any = gp.buttons.some((x) => x.pressed) || gp.axes.some((v) => Math.abs(v) > 0.3);
-  if (any) lastInput = 'pad';
-  if (pressed(8)) {                                       // Select / View : vue d'ensemble <-> a pied
+  const on = (k) => bindOn(gp, M[k]);
+  const pressed = (k) => on(k) && !padPrev[k];
+  if (any || Math.abs(bindVal(gp, M.lx)) > 0.3 || Math.abs(bindVal(gp, M.ly)) > 0.3) lastInput = 'pad';
+  const LX = dz(bindVal(gp, M.lx)), LY = dz(bindVal(gp, M.ly)), RX = dz(bindVal(gp, M.rx)), RY = dz(bindVal(gp, M.ry));
+  if (pressed('select')) {                               // vue d'ensemble <-> a pied
     if (mode === 'walk') { padPlaying = false; setMode('orbit'); }
     else { setMode('walk'); goView(SPAWN); started = true; padPlaying = true; updateUI(); }
   } else if (mode === 'orbit') {
-    if (pressed(0) || pressed(9)) { setMode('walk'); goView(SPAWN); started = true; padPlaying = true; updateUI(); }
-    else {                                                 // orbite au stick
-      const lx = dz(gp.axes[2] ?? 0), ly = dz(gp.axes[3] ?? 0), mx = dz(gp.axes[0]), my = dz(gp.axes[1]);
-      if (lx || ly || mx || my) {
-        const off = camera.position.clone().sub(orbit.target);
-        const sph = new THREE.Spherical().setFromVector3(off);
-        sph.theta -= (lx + mx) * 1.8 * dt;
-        sph.phi = THREE.MathUtils.clamp(sph.phi + (ly) * 1.2 * dt, 0.15, Math.PI * 0.49);
-        sph.radius = THREE.MathUtils.clamp(sph.radius * (1 + my * 1.2 * dt), 3, 90);
-        camera.position.copy(orbit.target).add(new THREE.Vector3().setFromSpherical(sph));
-      }
+    if (pressed('jump') || pressed('start')) { setMode('walk'); goView(SPAWN); started = true; padPlaying = true; updateUI(); }
+    else if (RX || RY || LX || LY) {                     // orbite aux sticks
+      const off = camera.position.clone().sub(orbit.target);
+      const sph = new THREE.Spherical().setFromVector3(off);
+      sph.theta -= (RX + LX) * 1.8 * dt;
+      sph.phi = THREE.MathUtils.clamp(sph.phi + RY * 1.2 * dt, 0.15, Math.PI * 0.49);
+      sph.radius = THREE.MathUtils.clamp(sph.radius * (1 + LY * 1.2 * dt), 3, 90);
+      camera.position.copy(orbit.target).add(new THREE.Vector3().setFromSpherical(sph));
     }
   } else if (!document.body.classList.contains('playing')) {
-    if (pressed(0) || pressed(9)) { started = true; padPlaying = true; updateUI(); }   // ecran d'accueil / pause
+    if (pressed('jump') || pressed('start')) { started = true; padPlaying = true; updateUI(); }   // accueil / pause
   } else {
-    walk.pad.x = dz(gp.axes[0]); walk.pad.y = dz(gp.axes[1]);
-    const lx = dz(gp.axes[2] ?? 0), ly = dz(gp.axes[3] ?? 0);
-    if (lx || ly) look(lx * Math.abs(lx) * 1300 * dt, ly * Math.abs(ly) * 900 * dt);
-    walk.pad.run = b(10) || b(6);
-    walk.pad.crouch = b(1);
-    if (pressed(0)) jump();
-    if (pressed(2) || pressed(7)) interact();
-    if (pressed(9)) {                                      // pause
+    walk.pad.x = LX; walk.pad.y = LY;
+    if (RX || RY) look(RX * Math.abs(RX) * 1300 * dt, RY * Math.abs(RY) * 900 * dt);
+    walk.pad.run = on('run') || on('run2');
+    walk.pad.crouch = on('crouch');
+    if (pressed('jump')) jump();
+    if (pressed('act') || pressed('act2')) interact();
+    if (pressed('start')) {                              // pause
       padPlaying = false;
       if (document.pointerLockElement) document.exitPointerLock();
       updateUI();
     }
   }
-  gp.buttons.forEach((x, i) => (padPrev[i] = x.pressed || x.value > 0.5));
+  for (const k of Object.keys(M)) padPrev[k] = on(k);
 }
 
 function tick() {
