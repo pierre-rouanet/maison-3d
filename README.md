@@ -32,6 +32,7 @@ Sur mobile : joystick à gauche pour marcher, glisser pour regarder, boutons Sau
 | `index.html`, `app.js` | page et visionneuse (three.js via CDN) |
 | `maison.glb` | modèle 3D exporté de Blender |
 | `export_gltf.py` | export Blender → glTF (UV à l'échelle réelle, couleurs par lame) |
+| `pixel/` | version pixel art vue de dessus (canvas 2D, sprites générés par le code) ; police Jersey 15, licence OFL |
 
 Mettre à jour le modèle après modification du fichier Blender :
 
