@@ -94,7 +94,24 @@
     #help { display: none !important; }
     #info { bottom: 64px; }
   }
+  /* --- choix du rendu (avant tout telechargement de la 3D) --- */
+  #choix { display: none; }
+  html.choix #choix { position: fixed; inset: 0; z-index: 20; display: flex; overflow: auto; padding: 24px 16px; background: #e9e4dc; }
+  #choix main { margin: auto; width: min(860px, 100%); text-align: center; }
+  #choix h1 { margin: 0 0 4px; font-size: 28px; }
+  #choix main > p { margin: 0 0 22px; color: var(--muted); }
+  #choix nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 16px; }
+  #choix a { display: block; overflow: hidden; background: #fff; color: var(--ink); text-decoration: none; text-align: left;
+    border: 2px solid var(--line); border-radius: 12px; }
+  #choix a:hover, #choix a:focus-visible { border-color: var(--accent); outline: none; }
+  #choix img { display: block; width: 100%; aspect-ratio: 1200 / 630; object-fit: cover; }
+  #choix a[href^=pixel] img { image-rendering: pixelated; }
+  #choix b { display: block; padding: 12px 16px 2px; font-size: 18px; }
+  #choix a span { display: block; padding: 0 16px 14px; color: var(--muted); font-size: 14px; line-height: 1.4; }
 </style>
+<script>
+  if (new URLSearchParams(location.search).get('rendu') !== '3d') document.documentElement.classList.add('choix');
+</script>
 <script type="importmap">
 {
   "imports": {
@@ -106,6 +123,14 @@
 </script>
 </head>
 <body>
+<div id="choix"><main>
+  <h1>Visite de la maison</h1>
+  <p>Choisissez le rendu.</p>
+  <nav>
+    <a href="?rendu=3d"><img src="preview.jpg" alt=""><b>3D réaliste</b><span>À la première personne, dans la maison et le jardin.</span></a>
+    <a href="pixel/"><img src="pixel/preview.png" alt=""><b>Pixel art</b><span>Vue de dessus, avec potager, saisons et chat.</span></a>
+  </nav>
+</main></div>
 <div id="loader"><div>Chargement de la maison…</div><div class="track"><div class="fill" id="fill"></div></div></div>
 
 <div id="top" class="panel">
@@ -149,6 +174,7 @@
     B s'accroupir · L3/LT courir · Start pause · Select vue d'ensemble — <b>A pour entrer</b></p>
   <p class="touch">Joystick à gauche pour marcher, glisser pour regarder, toucher un objet pour interagir.</p>
   <button id="startGo">Entrer</button>
+  <p style="margin:12px 0 0"><a href="./" style="color:var(--accent)">Changer de rendu</a></p>
   <div id="padCfgRow" style="margin-top:10px"><button id="padCfg" style="font-size:12px;padding:4px 9px;color:var(--muted)">🎮 Réglages manette (optionnel)</button></div>
   <div id="wiz" style="display:none;margin-top:10px;padding:10px;border-radius:10px;background:#fff;border:1px solid var(--line);font-size:14px">
     <div id="wizText"></div>
@@ -174,6 +200,8 @@
 <div id="cross"></div>
 <div id="hint"></div>
 
-<script type="module" src="./app.js"></script>
+<script type="module">
+  if (!document.documentElement.classList.contains('choix')) import('./app.js');
+</script>
 </body>
 </html>
